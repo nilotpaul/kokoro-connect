@@ -8,11 +8,13 @@ import (
 
 func showStartupMessage(w io.Writer) error {
 	_, err := w.Write([]byte(
-		"Welcome to Kokoro Connect 💙\n" +
+		"Welcome to Kokoro Connect 🩷\n" +
 			"Available commands:\n" +
 			"/nick    <name>   - change your name\n" +
 			"/create  <id>     - create a room\n" +
 			"/join    <id>     - join a chat room\n" +
+			"/stats            - get joined room stats\n" +
+			"/eegg             - easter egg\n" +
 			"/quit             - disconnect\n\n",
 	))
 	return err

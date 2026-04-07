@@ -10,9 +10,11 @@ type CommandType uint8
 const (
 	CommandNick CommandType = iota
 	CommandCreateRoom
+	CommandGetStats
 	CommandJoin
 	CommandMessage
 	CommandQuit
+	CommandEasterEgg
 	CommandCleanup
 )
 
@@ -20,18 +22,20 @@ var (
 	commandToString = map[CommandType]string{
 		CommandNick:       "/nick",
 		CommandCreateRoom: "/create",
+		CommandGetStats:   "/stats",
 		CommandJoin:       "/join",
 		CommandMessage:    "/msg",
 		CommandQuit:       "/quit",
-		CommandCleanup:    "/cleanup",
+		CommandEasterEgg:  "/eegg",
 	}
 	stringToCommand = map[string]CommandType{
-		"/nick":    CommandNick,
-		"/create":  CommandCreateRoom,
-		"/join":    CommandJoin,
-		"/msg":     CommandMessage,
-		"/quit":    CommandQuit,
-		"/cleanup": CommandCleanup,
+		"/nick":   CommandNick,
+		"/create": CommandCreateRoom,
+		"/stats":  CommandGetStats,
+		"/join":   CommandJoin,
+		"/msg":    CommandMessage,
+		"/quit":   CommandQuit,
+		"/eegg":   CommandEasterEgg,
 	}
 )
 
@@ -134,6 +138,13 @@ func handleCommandJoin(rooms map[string]*Room, msg *Message) error {
 		return writeStringTo(msg.Conn, "system", "room id is required")
 	}
 
+	// remove from currently joined rooms
+	for _, r := range rooms {
+		if err := r.RemoveClient(msg.Conn); err != nil {
+			return writeStringTo(msg.Conn, "system", err.Error())
+		}
+	}
+
 	room, ok := rooms[id]
 	if !ok {
 		return writeStringTo(msg.Conn, "system", "room not found:(")
@@ -153,18 +164,42 @@ func handleCommandMessage(rooms map[string]*Room, msg *Message) error {
 		return nil
 	}
 
-	var room *Room
-	for _, r := range rooms {
-		if _, exists := r.clients[msg.Conn.ID]; exists {
-			room = r
-			break
-		}
-	}
-
+	room := findRoomByClient(rooms, msg.Conn)
 	if room == nil {
 		return writeStringTo(msg.Conn, "system", "you are not in a room:(")
 	}
 
 	w := makeNotifyAllWriter(room.clients, nil)
 	return writeStringTo(w, msg.Conn.Nick, payloadStr)
+}
+
+func handleCommandGetStats(rooms map[string]*Room, msg *Message) error {
+	room := findRoomByClient(rooms, msg.Conn)
+	if room == nil {
+		return writeStringTo(msg.Conn, "system", "you are not in a room:(")
+	}
+
+	count := len(room.clients)
+	users := make([]string, 0, count)
+	for _, c := range room.clients {
+		if c.ID == msg.Conn.ID {
+			users = append(users, "you")
+		} else {
+			users = append(users, c.Nick)
+		}
+	}
+
+	_, err := fmt.Fprintf(
+		msg.Conn,
+		"Room: %s\nCount: %d\nUsers: %s\n",
+		room.ID,
+		count,
+		strings.Join(users, ", "),
+	)
+	return err
+}
+
+func handleEasterEggCommand(msg *Message) error {
+	// TODO
+	return nil
 }

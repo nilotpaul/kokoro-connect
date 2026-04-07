@@ -55,7 +55,9 @@ func (s *TCPServer) run() {
 	for msg := range s.msgch {
 		switch msg.Command {
 		case CommandQuit:
-			if err := s.cleanup(msg.Conn); err != nil {
+			msg.Conn.Close()
+		case CommandCleanup:
+			if err := s.cleanupConnState(msg.Conn); err != nil {
 				log.Printf("%s error: %+v\n", CommandCleanup, err)
 			}
 		case CommandNick:
@@ -66,6 +68,10 @@ func (s *TCPServer) run() {
 			if err := handleCommandCreateRoom(s.rooms, msg); err != nil {
 				log.Printf("%s error: %+v\n", CommandCreateRoom, err)
 			}
+		case CommandGetStats:
+			if err := handleCommandGetStats(s.rooms, msg); err != nil {
+				log.Printf("%s error: %+v\n", CommandGetStats, err)
+			}
 		case CommandJoin:
 			if err := handleCommandJoin(s.rooms, msg); err != nil {
 				log.Printf("%s error: %+v\n", CommandJoin, err)
@@ -74,9 +80,9 @@ func (s *TCPServer) run() {
 			if err := handleCommandMessage(s.rooms, msg); err != nil {
 				log.Printf("%s error: %+v\n", CommandMessage, err)
 			}
-		case CommandCleanup:
-			if err := s.cleanup(msg.Conn); err != nil {
-				log.Printf("%s error: %+v\n", CommandCleanup, err)
+		case CommandEasterEgg:
+			if err := handleEasterEggCommand(msg); err != nil {
+				log.Printf("%s error: %+v\n", CommandEasterEgg, err)
 			}
 		}
 	}
@@ -109,7 +115,9 @@ func (s *TCPServer) acceptLoop() {
 }
 
 func (s *TCPServer) handleConnection(c *OurConn) {
-	defer c.Close()
+	defer func(c *OurConn) {
+		s.msgch <- NewCleanupMessage(c)
+	}(c)
 
 	for {
 		select {
@@ -120,28 +128,22 @@ func (s *TCPServer) handleConnection(c *OurConn) {
 			n, err := c.Read(buf)
 			if err != nil {
 				log.Printf("connection -> %s read error: %+v\n", c.ID, err)
-
-				s.msgch <- NewCleanupMessage(c)
 				return
 			}
 
 			data := buf[:n]
-			msg, err := ParseCommandMessage(data)
+			parsedMsg, err := ParseCommandMessage(data)
 			if err != nil {
 				writeStringTo(c, "system", err.Error())
 				continue
 			}
-			if msg.Command == CommandCleanup {
-				writeStringTo(c, "system", "dame!!!") // in cutesy voice
-				continue
-			}
 
-			s.msgch <- NewMessage(c, *msg)
+			s.msgch <- NewMessage(c, *parsedMsg)
 		}
 	}
 }
 
-func (s *TCPServer) cleanup(c *OurConn) error {
+func (s *TCPServer) cleanupConnState(c *OurConn) error {
 	defer func(c *OurConn) {
 		log.Printf("%s disconnected & cleaned up\n", c.ID)
 	}(c)
